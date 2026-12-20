@@ -1,0 +1,100 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Cancel outdated pull request runs, but never interrupt a deployment.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.12-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1" --health-interval 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:test@localhost:5432/postgres
+
+  stack:
+    name: full stack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/init_env.py
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Check configs
+        run: |
+          docker compose exec -T nginx nginx -t
+          docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+      - name: End-to-end check
+        run: |
+          export ADMIN_EMAIL=ci@example.com ADMIN_PASSWORD=$(openssl rand -hex 16)
+          echo "$ADMIN_PASSWORD" | docker compose exec -T api python -m app.create_admin "$ADMIN_EMAIL"
+          python3 scripts/smoke.py
+      - if: failure()
+        run: docker compose logs --tail 100
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+      - run: terraform fmt -check
+      - run: terraform init -backend=false -lockfile=readonly
+      - run: terraform validate
+
+  deploy:
+    needs: [test, stack, terraform]
+    # Skipped until the AWS variables from Terraform are added to the repository.
+    if: github.event_name == 'push' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+      INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push the image
+        run: |
+          # Already there when a deployment is re-run.
+          if ! docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            docker build -t "$IMAGE" .
+            docker push "$IMAGE"
+          fi
+      - run: bash scripts/deploy.sh

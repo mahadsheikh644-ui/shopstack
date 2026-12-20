@@ -1,0 +1,27 @@
+groups:
+  - name: shopstack
+    rules:
+      - alert: ApiDown
+        expr: up{job="shopstack-api"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: The ShopStack API is not responding
+
+      - alert: HighErrorRate
+        expr: >
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 5% of requests are failing
+
+      - alert: SlowRequests
+        expr: >
+          histogram_quantile(0.95,
+          sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: The slowest 5% of requests take over 1 second

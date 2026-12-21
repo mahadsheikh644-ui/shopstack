@@ -1,5 +1,7 @@
 # ShopStack + ShipIt
 
+[![Tests](https://github.com/mahadsheikh644-ui/shopstack/actions/workflows/ci.yml/badge.svg)](https://github.com/mahadsheikh644-ui/shopstack/actions/workflows/ci.yml)
+
 **ShopStack** is a REST API for a small shop: products, stock, orders and invoices.
 **ShipIt** is everything needed to run it properly: automated tests, one-command deployment,
 automatic rollback, monitoring and alerts.

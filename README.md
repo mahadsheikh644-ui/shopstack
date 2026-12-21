@@ -97,8 +97,7 @@ If signing in to AWS fails with "not authorized", compare the subject in the err
   database structure.
 - **Keep the Terraform state file safe**, or move it to S3. It is stored on your computer.
 
-## What I can build for you
+## Need something like this?
 
-- A custom API or backend for your shop or business
-- Automated testing and deployment for an app you already have
-- A monitored server with a dashboard that shows when something breaks
+I can build a backend like this for a shop or small business. If you already have an app, I can add
+tests, automatic deployment and a dashboard that shows when something breaks.
